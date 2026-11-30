@@ -7,6 +7,7 @@ writes its exact bytes to the entry output path. Standard library only.
 import os
 import struct
 import sys
+import zlib
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_BYTES = 1_048_576
@@ -36,6 +37,12 @@ def _check_png(data):
         raise ValueError("picture is larger than 1024x1024")
     if width == 0 or height == 0:
         raise ValueError("picture has a zero dimension")
+    # The IHDR chunk's stored CRC must match the CRC32 of its type plus
+    # its 13 data bytes; a mismatch means the header was corrupted.
+    ihdr_crc = zlib.crc32(b"IHDR" + data[16:29]) & 0xFFFFFFFF
+    stored_crc = struct.unpack(">I", data[29:33])[0]
+    if stored_crc != ihdr_crc:
+        raise ValueError("IHDR chunk CRC mismatch")
     # The file must end with a well-formed IEND chunk: 4 zero length bytes,
     # the chunk type "IEND", and the CRC of "IEND".
     if len(data) < 12 or data[-12:] != b"\x00\x00\x00\x00IEND" + struct.pack(
